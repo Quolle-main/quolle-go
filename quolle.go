@@ -26,7 +26,7 @@ import (
 )
 
 // Version is the SDK version, sent in the User-Agent header.
-const Version = "1.2.0"
+const Version = "1.3.0"
 
 const defaultBaseURL = "https://api.quolle.com"
 
@@ -45,6 +45,22 @@ type Client struct {
 	APIKeys *APIKeys
 	// Webhooks manages webhook endpoints (full-access key). See VerifyWebhook for incoming deliveries.
 	Webhooks *Webhooks
+	// Contacts manages contacts on lists, and CSV import. Lists are Contacts.Lists.
+	Contacts *Contacts
+	// Segments manages saved audience rules.
+	Segments *Segments
+	// Topics manages kinds of mail a contact can opt out of one at a time.
+	Topics *Topics
+	// Suppressions manages addresses Quolle won't mail.
+	Suppressions *Suppressions
+	// Blocklist manages addresses and domains you never want to mail.
+	Blocklist *Blocklist
+	// Campaigns manages marketing campaigns (the API's /v1/broadcasts).
+	Campaigns *Campaigns
+	// Automations manages automations: a trigger, then emails, waits and branches.
+	Automations *Automations
+	// Templates manages email templates.
+	Templates *Templates
 }
 
 // Option customizes a Client.
@@ -126,6 +142,14 @@ func New(apiKey string, opts ...Option) *Client {
 	c.Domains = &Domains{client: c}
 	c.APIKeys = &APIKeys{client: c}
 	c.Webhooks = &Webhooks{client: c}
+	c.Contacts = &Contacts{client: c, Lists: &ContactLists{client: c}}
+	c.Segments = &Segments{client: c}
+	c.Topics = &Topics{client: c}
+	c.Suppressions = &Suppressions{client: c}
+	c.Blocklist = &Blocklist{client: c}
+	c.Campaigns = &Campaigns{client: c}
+	c.Automations = &Automations{client: c}
+	c.Templates = &Templates{client: c}
 	return c
 }
 
@@ -150,19 +174,39 @@ func (e *Error) Error() string {
 	return fmt.Sprintf("quolle: [%d] %s", e.StatusCode, e.Message)
 }
 
-// do performs an authenticated request. out may be nil.
+// do performs an authenticated JSON request. out may be nil.
 func (c *Client) do(ctx context.Context, method, path string, body any, headers map[string]string, out any) error {
-	if c.apiKey == "" {
-		return &Error{Message: "a Quolle API key is required (pass it to New or set QUOLLE_API_KEY)"}
-	}
-
-	var reader io.Reader
+	var rb *requestBody
 	if body != nil {
 		buf, err := json.Marshal(body)
 		if err != nil {
 			return fmt.Errorf("quolle: encoding request: %w", err)
 		}
-		reader = bytes.NewReader(buf)
+		rb = &requestBody{data: buf, contentType: "application/json"}
+	}
+	raw, err := c.send(ctx, method, path, rb, headers, "application/json")
+	if err != nil {
+		return err
+	}
+	if out != nil && len(raw) > 0 {
+		if err := json.Unmarshal(raw, out); err != nil {
+			return fmt.Errorf("quolle: decoding response: %w", err)
+		}
+	}
+	return nil
+}
+
+// requestBody is an encoded request body and its Content-Type.
+type requestBody struct {
+	data        []byte
+	contentType string
+}
+
+// send performs an authenticated request, with retries, and returns the raw
+// response body of a 2xx.
+func (c *Client) send(ctx context.Context, method, path string, rb *requestBody, headers map[string]string, accept string) ([]byte, error) {
+	if c.apiKey == "" {
+		return nil, &Error{Message: "a Quolle API key is required (pass it to New or set QUOLLE_API_KEY)"}
 	}
 
 	// Retry safety: a 429 (rate limited — never processed) is always safe to
@@ -173,22 +217,21 @@ func (c *Client) do(ctx context.Context, method, path string, body any, headers 
 
 	var lastErr error
 	for attempt := 0; attempt <= c.maxRetries; attempt++ {
+		// A fresh reader over the same bytes for each attempt.
 		var reqReader io.Reader
-		if reader != nil {
-			// Reset the body for each attempt.
-			if br, ok := reader.(*bytes.Reader); ok {
-				_, _ = br.Seek(0, io.SeekStart)
-			}
-			reqReader = reader
+		contentType := "application/json"
+		if rb != nil {
+			reqReader = bytes.NewReader(rb.data)
+			contentType = rb.contentType
 		}
 
 		req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, reqReader)
 		if err != nil {
-			return fmt.Errorf("quolle: building request: %w", err)
+			return nil, fmt.Errorf("quolle: building request: %w", err)
 		}
 		req.Header.Set("Authorization", "Bearer "+c.apiKey)
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Accept", "application/json")
+		req.Header.Set("Content-Type", contentType)
+		req.Header.Set("Accept", accept)
 		req.Header.Set("User-Agent", "quolle-go/"+Version)
 		for k, v := range headers {
 			req.Header.Set(k, v)
@@ -201,7 +244,7 @@ func (c *Client) do(ctx context.Context, method, path string, body any, headers 
 				sleepBackoff(ctx, attempt, "")
 				continue
 			}
-			return lastErr
+			return nil, lastErr
 		}
 
 		raw, _ := io.ReadAll(resp.Body)
@@ -216,17 +259,11 @@ func (c *Client) do(ctx context.Context, method, path string, body any, headers 
 				sleepBackoff(ctx, attempt, resp.Header.Get("Retry-After"))
 				continue
 			}
-			return lastErr
+			return nil, lastErr
 		}
-
-		if out != nil && len(raw) > 0 {
-			if err := json.Unmarshal(raw, out); err != nil {
-				return fmt.Errorf("quolle: decoding response: %w", err)
-			}
-		}
-		return nil
+		return raw, nil
 	}
-	return lastErr
+	return nil, lastErr
 }
 
 func parseError(status int, raw []byte) *Error {

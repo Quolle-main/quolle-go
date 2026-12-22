@@ -96,3 +96,47 @@ func (d *Domains) Verify(ctx context.Context, id string) (map[string]any, error)
 func (d *Domains) Remove(ctx context.Context, id string) error {
 	return d.client.do(ctx, "DELETE", "/v1/domains/"+url.PathEscape(id), nil, nil, nil)
 }
+
+// Status returns a domain's verification state, without checking DNS again.
+func (d *Domains) Status(ctx context.Context, id string) (map[string]any, error) {
+	out := map[string]any{}
+	err := d.client.do(ctx, "GET", "/v1/domains/"+url.PathEscape(id)+"/status", nil, nil, &out)
+	return out, err
+}
+
+// SetTracking turns open and click tracking on or off for mail from this domain.
+func (d *Domains) SetTracking(ctx context.Context, id string, enabled bool) (map[string]any, error) {
+	out := map[string]any{}
+	err := d.client.do(ctx, "PATCH", "/v1/domains/"+url.PathEscape(id)+"/tracking", map[string]bool{"enabled": enabled}, nil, &out)
+	return out, err
+}
+
+// SetTrackingDomain serves tracked links from your own subdomain (e.g.
+// links.example.com). It returns the CNAME to publish; then VerifyTrackingDomain.
+func (d *Domains) SetTrackingDomain(ctx context.Context, id, trackingDomain string) (map[string]any, error) {
+	out := map[string]any{}
+	body := map[string]string{"trackingDomain": trackingDomain}
+	err := d.client.do(ctx, "PUT", "/v1/domains/"+url.PathEscape(id)+"/tracking-domain", body, nil, &out)
+	return out, err
+}
+
+// VerifyTrackingDomain checks the tracking domain's DNS now.
+func (d *Domains) VerifyTrackingDomain(ctx context.Context, id string) (map[string]any, error) {
+	out := map[string]any{}
+	err := d.client.do(ctx, "POST", "/v1/domains/"+url.PathEscape(id)+"/tracking-domain/verify", nil, nil, &out)
+	return out, err
+}
+
+// RemoveTrackingDomain goes back to Quolle's own tracking domain.
+func (d *Domains) RemoveTrackingDomain(ctx context.Context, id string) error {
+	return d.client.do(ctx, "DELETE", "/v1/domains/"+url.PathEscape(id)+"/tracking-domain", nil, nil, nil)
+}
+
+// ShareRecords emails the DNS records to whoever manages DNS, with an optional note.
+func (d *Domains) ShareRecords(ctx context.Context, id, email, message string) error {
+	body := map[string]string{"email": email}
+	if message != "" {
+		body["message"] = message
+	}
+	return d.client.do(ctx, "POST", "/v1/domains/"+url.PathEscape(id)+"/share-records", body, nil, nil)
+}
