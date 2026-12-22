@@ -184,6 +184,136 @@ for _, d := range failed {
 	_ = client.Webhooks.Redeliver(ctx, hook.ID, d.ID)
 }
 newSecret, err := client.Webhooks.RotateSecret(ctx, hook.ID)
+
+// Tracking
+_, err = client.Domains.SetTracking(ctx, created.Domain.ID, true)
+_, err = client.Domains.SetTrackingDomain(ctx, created.Domain.ID, "links.example.com") // then VerifyTrackingDomain
+```
+
+## Contacts and lists
+
+Everything from here on also needs a full-access key.
+
+```go
+list, err := client.Contacts.Lists.Create(ctx, "Newsletter")
+on, from := true, "Acme <hello@mail.example.com>"
+_, err = client.Contacts.Lists.Update(ctx, list.ID, quolle.UpdateListParams{DoubleOptIn: &on, DoubleOptInFrom: &from})
+
+contact, err := client.Contacts.Create(ctx, list.ID, quolle.CreateContactParams{
+	Email: "ada@example.com", FirstName: "Ada", Metadata: map[string]any{"plan": "pro"},
+})
+// contact.Duplicate is true when the address was already on the account.
+page, err := client.Contacts.List(ctx, list.ID, 1, 100)
+
+// Import a CSV. Consent says how these people agreed to hear from you, and is
+// required: bought, rented or scraped lists can't be imported. Extra columns
+// become custom fields.
+csv, err := os.ReadFile("customers.csv")
+result, err := client.Contacts.Import(ctx, list.ID, quolle.ImportParams{
+	CSV:     csv,
+	Consent: "customers", // signup_form | customers | event | other_opt_in
+	Typos:   "fix",       // gamil.com -> gmail.com (default: skip them)
+})
+fmt.Println(result.Message)
+
+// A sign-up form for your website
+form, err := client.Contacts.Lists.SetSignupForm(ctx, list.ID, quolle.SignupFormParams{
+	Enabled: true, Origins: []string{"https://example.com"},
+})
+fmt.Println(*form.EmbedHTML)
+```
+
+Segments, topics, suppressions and the blocklist work the same way:
+
+```go
+pro, err := client.Segments.Create(ctx, "Pro", rule) // see client.Segments.Fields for what a rule can test
+preview, err := client.Segments.Preview(ctx, pro.Rule) // preview.Total, preview.Sample
+
+name := "Product news"
+_, err = client.Topics.Create(ctx, quolle.TopicParams{Name: &name}) // kinds of mail a contact can opt out of
+_, err = client.Suppressions.Create(ctx, "bounced@example.com")
+_, err = client.Blocklist.Create(ctx, "competitor.example") // an address or a whole domain
+```
+
+To clear a setting rather than leave it unchanged, use the matching `Clear…` field (`ClearTextBody`, `ClearLayout`, `ClearTopic`, `ClearRedirectURL`, …).
+
+## Campaigns
+
+Marketing campaigns to a list (the API's `/v1/broadcasts`). They need a marketing plan and an approved account. Unsubscribed, bounced and complained addresses, and topic opt-outs, are left out automatically.
+
+```go
+draft := quolle.CampaignParams{
+	ListID: list.ID, From: "Acme <news@mail.example.com>", Subject: "Hi {{firstName}}", HTML: "<p>…</p>",
+}
+
+check, err := client.Campaigns.Preflight(ctx, draft) // check.OK, check.Issues
+reach, err := client.Campaigns.Preview(ctx, list.ID, "", pro.ID)
+_, err = client.Campaigns.Test(ctx, quolle.TestCampaignParams{CampaignParams: draft, To: "me@example.com"})
+
+draft.SegmentID = pro.ID
+sent, err := client.Campaigns.Create(ctx, quolle.CreateCampaignParams{
+	CampaignParams: draft,
+	ScheduledAt:    "2027-01-05T09:00:00Z",
+	IdempotencyKey: "jan-newsletter", // a retry can't send it twice
+})
+
+campaign, err := client.Campaigns.Get(ctx, sent.ID) // Stats, Dispatch, Recipients
+notOpened, err := client.Campaigns.ExportRecipients(ctx, sent.ID, "not_opened") // CSV
+_, err = client.Campaigns.Cancel(ctx, sent.ID)
+```
+
+## Automations
+
+```go
+sender := "Acme <hello@mail.example.com>"
+welcome, err := client.Automations.Create(ctx, quolle.AutomationParams{
+	Name: "Welcome series",
+	Steps: []quolle.AutomationStep{
+		{Key: "start", Type: quolle.StepTrigger, Config: map[string]any{"on": "list", "listId": list.ID}}, // or on: event / date
+		{Key: "hello", Type: quolle.StepSendEmail, Config: map[string]any{"template": "welcome", "from": sender}},
+		{Key: "wait", Type: quolle.StepDelay, Config: map[string]any{"duration": "2d"}},
+		{Key: "tips", Type: quolle.StepSendEmail, Config: map[string]any{"template": "getting-started", "from": sender}},
+	},
+	Connections: []quolle.AutomationConnection{
+		{From: "start", To: "hello"},
+		{From: "hello", To: "wait"},
+		{From: "wait", To: "tips"},
+	},
+})
+_, err = client.Automations.Test(ctx, welcome.ID, quolle.TestAutomationParams{Email: "me@example.com", SendToMe: true})
+_, err = client.Automations.Enable(ctx, welcome.ID)
+
+running, err := client.Automations.Runs(ctx, welcome.ID, "running", 0)
+_, err = client.Automations.Disable(ctx, welcome.ID) // runs in progress finish
+```
+
+The step types are the `quolle.Step…` constants. For the more involved ones (conditions, webhooks), build the automation in the dashboard and `Get` it to see the config it uses.
+
+## Templates
+
+```go
+tpl, err := client.Templates.Create(ctx, quolle.CreateTemplateParams{
+	Slug:    "welcome",
+	Name:    "Welcome",
+	Subject: "Welcome, {{name}}",
+	Body:    "<p>Hi {{name}}, thanks for joining.</p>", // Handlebars, checked when saved
+})
+_, err = client.Emails.Send(ctx, quolle.SendParams{
+	From: "Acme <hello@mail.example.com>", To: quolle.To("ada@example.com"),
+	Template: "welcome", Variables: map[string]any{"name": "Ada"},
+})
+
+_, err = client.Templates.Update(ctx, tpl.ID, quolle.UpdateTemplateParams{Subject: "Welcome aboard, {{name}}"})
+history, err := client.Templates.Versions(ctx, tpl.ID)
+```
+
+## Anything else
+
+`client.Call` reaches any API route with the same authentication, retries and errors (`client.CallText` for text responses):
+
+```go
+var usage map[string]any
+err = client.Call(ctx, "GET", "/v1/usage", quolle.CallOptions{}, &usage)
 ```
 
 ## Automatic retries

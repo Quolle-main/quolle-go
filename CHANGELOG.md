@@ -2,6 +2,23 @@
 
 All notable changes to this package. Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.3.0 — 2026-12-22
+
+The SDK now covers the whole public API, not just sending. Nothing that worked in 1.2 changes.
+
+### Added
+- `client.Contacts`: `List`, `Create`, `Remove`, `ResendConfirmation`, and `Import` for CSV files (a multipart upload, with the required `Consent` and optional `Typos`). `Create` returns the existing contact, with `Duplicate` set, when the address was already on the account. `client.Contacts.Lists`: `List`, `Create`, `Update` (incl. double opt-in), `Remove`, `SignupForm`, `SetSignupForm`.
+- `client.Segments`: `List`, `Create`, `Update`, `Remove`, `Fields`, `Preview`, `Contacts`.
+- `client.Topics`: `List`, `Create`, `Update`, `Remove`, `OptOuts`.
+- `client.Suppressions`: `List`, `Create`, `Remove`. `client.Blocklist`: `List`, `Create`, `Remove`.
+- `client.Campaigns` (the API's `/v1/broadcasts`): `List`, `Create` (with `IdempotencyKey`), `Get`, `Cancel`, `Preflight`, `Preview`, `Test`, `Recipients`, `Recipient`, `ExportRecipients` (CSV), `SendTimeInsights`, `PlanUsage`.
+- `client.Automations`: `List`, `Create`, `Get`, `Update`, `Enable`, `Disable`, `Archive`, `Duplicate`, `Runs`, `Stats`, `Test`, `CancelRun`, and the `Step…` constants for the ten step types.
+- `client.Templates`: `List`, `Create`, `Get`, `Update`, `Remove`, `Versions`, `Version`, `Stats`, `Timeseries`. Needs the Quolle API to accept API keys on `/v1/templates` (live from 22 Dec 2026).
+- `client.Domains`: `Status`, `SetTracking`, `SetTrackingDomain`, `VerifyTrackingDomain`, `RemoveTrackingDomain`, `ShareRecords`.
+- `client.Call` and `client.CallText` for any route, with the same retries and errors; `CallOptions` takes a JSON body, a multipart `Form`, a query and headers.
+
+Settings that can be cleared have a matching `Clear…` field (`ClearTextBody`, `ClearLayout`, `ClearTopic`, …), so a zero value never clears anything by accident. All of these need a full-access API key; a sending-only key gets `restricted_api_key`.
+
 ## 1.2.0 — 2026-10-29
 
 ### Added
