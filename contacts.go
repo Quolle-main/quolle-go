@@ -142,11 +142,20 @@ type Contact struct {
 	// OptInStatus is "confirmed", or "pending" until a double opt-in confirmation is clicked.
 	OptInStatus string `json:"optInStatus"`
 	CreatedAt   string `json:"createdAt"`
-	// Duplicate is set by Create when the address was already on the account:
-	// the existing contact is returned, now also on the list.
+	// Duplicate is set by Create when the address was already on that list:
+	// nothing changed, and the existing contact is returned.
 	Duplicate bool `json:"duplicate,omitempty"`
 	// Warning is set by Create when the domain looks misspelled (e.g. gamil.com).
-	Warning string `json:"warning,omitempty"`
+	Warning *ContactWarning `json:"warning,omitempty"`
+}
+
+// ContactWarning flags a likely mistyped address. The contact is still created.
+type ContactWarning struct {
+	Code       string `json:"code"` // "possible_typo"
+	Message    string `json:"message"`
+	Suggestion string `json:"suggestion"`
+	// Confidence is "certain" for a known misspelling.
+	Confidence string `json:"confidence"`
 }
 
 // ContactPage is one page of a list's contacts.
@@ -217,11 +226,12 @@ func (c *Contacts) List(ctx context.Context, listID string, page, limit int) (*C
 	return &out, nil
 }
 
-// Create adds a contact to a list. An address already on the account is added
-// to the list and returned with Duplicate set.
+// Create adds a contact to a list. An address already on the account but not
+// on this list is added to it. One already on this list is left as it is and
+// returned with Duplicate set.
 func (c *Contacts) Create(ctx context.Context, listID string, p CreateContactParams) (*Contact, error) {
-	// A new contact comes back as itself; an existing one as
-	// {"duplicate": true, "contact": {...}}. Both become a Contact.
+	// A contact the call added comes back as itself; one already on the list
+	// as {"duplicate": true, "contact": {...}}. Both become a Contact.
 	var out struct {
 		Contact
 		Existing *Contact `json:"contact"`

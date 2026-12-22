@@ -202,7 +202,8 @@ _, err = client.Contacts.Lists.Update(ctx, list.ID, quolle.UpdateListParams{Doub
 contact, err := client.Contacts.Create(ctx, list.ID, quolle.CreateContactParams{
 	Email: "ada@example.com", FirstName: "Ada", Metadata: map[string]any{"plan": "pro"},
 })
-// contact.Duplicate is true when the address was already on the account.
+// contact.Duplicate is true when the address was already on this list (nothing changed).
+// contact.Warning is set when the address looks mistyped (e.g. gamil.com).
 page, err := client.Contacts.List(ctx, list.ID, 1, 100)
 
 // Import a CSV. Consent says how these people agreed to hear from you, and is
