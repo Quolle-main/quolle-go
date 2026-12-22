@@ -26,7 +26,7 @@ import (
 )
 
 // Version is the SDK version, sent in the User-Agent header.
-const Version = "1.3.0"
+const Version = "1.3.1"
 
 const defaultBaseURL = "https://api.quolle.com"
 

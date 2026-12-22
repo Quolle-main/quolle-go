@@ -2,6 +2,12 @@
 
 All notable changes to this package. Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.3.1 — 2026-12-22
+
+### Fixed
+- `Contacts.Create` returned an error when the API flagged a likely mistyped address (e.g. `gamil.com`), although the contact had been created: the warning is an object, and `Contact.Warning` was a string. It is now a `*ContactWarning` (`Code`, `Message`, `Suggestion`, `Confidence`).
+- `Contact.Duplicate` is documented correctly: it means the address was already on that list and nothing changed. An existing contact who isn't on the list yet is added and returned without it.
+
 ## 1.3.0 — 2026-12-22
 
 The SDK now covers the whole public API, not just sending. Nothing that worked in 1.2 changes.

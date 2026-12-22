@@ -382,3 +382,16 @@ func TestCallReachesAnyRoute(t *testing.T) {
 		t.Fatalf("got %v", (*seen)[0].line)
 	}
 }
+
+func TestCreateContactReadsATypoWarning(t *testing.T) {
+	c, _, done := bodyRecorder(t, `{"id":"c1","email":"a@gamil.com","optInStatus":"confirmed",
+		"warning":{"code":"possible_typo","message":"Did you mean a@gmail.com?","suggestion":"a@gmail.com","confidence":"certain"}}`)
+	defer done()
+	got, err := c.Contacts.Create(context.Background(), "l1", CreateContactParams{Email: "a@gamil.com"})
+	if err != nil {
+		t.Fatalf("a created contact with a warning must not be an error: %v", err)
+	}
+	if got.ID != "c1" || got.Duplicate || got.Warning == nil || got.Warning.Suggestion != "a@gmail.com" || got.Warning.Code != "possible_typo" {
+		t.Fatalf("got %+v (warning %+v)", got, got.Warning)
+	}
+}
