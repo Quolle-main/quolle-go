@@ -31,6 +31,9 @@ type CreateCampaignParams struct {
 	CampaignParams
 	// ScheduledAt is ISO 8601. Empty sends now.
 	ScheduledAt string `json:"scheduledAt,omitempty"`
+	// TemplateID records the saved template it started from (see
+	// FromTemplate). The HTML passed is what's sent.
+	TemplateID string `json:"templateId,omitempty"`
 	// IdempotencyKey makes a retried call safe: it can't send the campaign twice.
 	IdempotencyKey string `json:"-"`
 }
@@ -52,20 +55,38 @@ type CreateCampaignResult struct {
 	EstimatedRecipients int    `json:"estimatedRecipients,omitempty"`
 }
 
+// CampaignHold says why a campaign is held, or why a due scheduled one
+// hasn't gone out yet. A campaign is held when something stops it part-way
+// through; the people it hasn't reached wait. Resumable: your account stopped
+// it (an unpaid or lapsed marketing plan, a plan limit, a sending domain that
+// stopped verifying) and Campaigns.Resume sends the rest once that's dealt
+// with. Otherwise Quolle stopped it (spam complaints, bounces, a failed test
+// batch) and support resumes it; Cancel still works.
+type CampaignHold struct {
+	// Code is e.g. "subscription_past_due", "plan_limit_exceeded",
+	// "domain_not_verified", "account_paused", "test_batch_failed".
+	Code      string  `json:"code"`
+	Message   *string `json:"message"`
+	Resumable bool    `json:"resumable"`
+}
+
 // CampaignSummary is one campaign in List.
 type CampaignSummary struct {
-	ID          string  `json:"id"`
-	Name        *string `json:"name"`
-	Subject     string  `json:"subject"`
-	Status      string  `json:"status"`
-	From        string  `json:"from"`
-	ScheduledAt *string `json:"scheduledAt"`
-	SentAt      *string `json:"sentAt"`
-	CreatedAt   string  `json:"createdAt"`
-	Recipients  int     `json:"recipients"`
-	Delivered   int     `json:"delivered"`
-	Bounced     int     `json:"bounced"`
-	Opened      int     `json:"opened"`
+	ID      string  `json:"id"`
+	Name    *string `json:"name"`
+	Subject string  `json:"subject"`
+	// Status is "draft", "scheduled", "sending", "sent", "cancelled" or "held".
+	Status string `json:"status"`
+	// Hold is set while it's held, or due but waiting.
+	Hold        *CampaignHold `json:"hold"`
+	From        string        `json:"from"`
+	ScheduledAt *string       `json:"scheduledAt"`
+	SentAt      *string       `json:"sentAt"`
+	CreatedAt   string        `json:"createdAt"`
+	Recipients  int           `json:"recipients"`
+	Delivered   int           `json:"delivered"`
+	Bounced     int           `json:"bounced"`
+	Opened      int           `json:"opened"`
 }
 
 // CampaignRecipient is one recipient in a Campaign.
@@ -81,17 +102,22 @@ type CampaignRecipient struct {
 
 // Campaign is one campaign with its stats, dispatch outcome and recipients.
 type Campaign struct {
-	ID          string              `json:"id"`
-	Name        *string             `json:"name"`
-	Subject     string              `json:"subject"`
-	From        string              `json:"from"`
-	Status      string              `json:"status"`
-	ScheduledAt *string             `json:"scheduledAt"`
-	SentAt      *string             `json:"sentAt"`
-	CreatedAt   string              `json:"createdAt"`
-	Stats       map[string]any      `json:"stats"`
-	Dispatch    map[string]any      `json:"dispatch"`
-	Recipients  []CampaignRecipient `json:"recipients"`
+	ID      string  `json:"id"`
+	Name    *string `json:"name"`
+	Subject string  `json:"subject"`
+	From    string  `json:"from"`
+	// Status is "draft", "scheduled", "sending", "sent", "cancelled" or "held".
+	Status string `json:"status"`
+	// Hold is set while it's held, or due but waiting.
+	Hold *CampaignHold `json:"hold"`
+	// SourceTemplate is the saved template it started from, if any.
+	SourceTemplate *CampaignSourceTemplate `json:"sourceTemplate"`
+	ScheduledAt    *string                 `json:"scheduledAt"`
+	SentAt         *string                 `json:"sentAt"`
+	CreatedAt      string                  `json:"createdAt"`
+	Stats          map[string]any          `json:"stats"`
+	Dispatch       map[string]any          `json:"dispatch"`
+	Recipients     []CampaignRecipient     `json:"recipients"`
 }
 
 // CampaignPreflight is the result of checking a campaign before sending.
@@ -162,11 +188,119 @@ func (c *Campaigns) Get(ctx context.Context, id string) (*Campaign, error) {
 	return &out, nil
 }
 
-// Cancel stops a draft, scheduled or sending campaign.
+// Cancel stops a draft, scheduled, sending or held campaign.
 func (c *Campaigns) Cancel(ctx context.Context, id string) (map[string]any, error) {
 	out := map[string]any{}
 	err := c.client.do(ctx, "POST", "/v1/broadcasts/"+esc(id)+"/cancel", nil, nil, &out)
 	return out, err
+}
+
+// CampaignSourceTemplate is the saved template a campaign started from.
+type CampaignSourceTemplate struct {
+	ID      string  `json:"id"`
+	Name    *string `json:"name"`
+	Version *int    `json:"version"`
+}
+
+// ResumeResult is a resumed campaign.
+type ResumeResult struct {
+	Message string `json:"message"`
+	// Remaining is how many people it still has to reach.
+	Remaining int `json:"remaining"`
+}
+
+// Resume sends the rest of a campaign your account stopped part-way
+// (Hold.Resumable): once the marketing plan is paid or upgraded, or the
+// sending domain verifies again. The plan, limits and domain are checked
+// again for everyone still waiting; if one still stands it returns an *Error
+// with that Code (e.g. "subscription_past_due"). A campaign Quolle held
+// returns a 403: contact support, or Cancel it.
+func (c *Campaigns) Resume(ctx context.Context, id string) (*ResumeResult, error) {
+	var out ResumeResult
+	if err := c.client.do(ctx, "POST", "/v1/broadcasts/"+esc(id)+"/resume", nil, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// CampaignLink is one link readers clicked.
+type CampaignLink struct {
+	// URL is scheme, host and path: query strings don't split a link.
+	URL string `json:"url"`
+	// Label is the link's words in the campaign, when found.
+	Label *string `json:"label"`
+	// Clicks counts every click, repeats included.
+	Clicks int `json:"clicks"`
+	// People clicked it at least once.
+	People         int    `json:"people"`
+	FirstClickedAt string `json:"firstClickedAt"`
+	LastClickedAt  string `json:"lastClickedAt"`
+}
+
+// CampaignLinks is which links a campaign's readers clicked.
+type CampaignLinks struct {
+	// Links are most clicked first, up to 100.
+	Links  []CampaignLink `json:"links"`
+	People int            `json:"people"`
+	Clicks int            `json:"clicks"`
+	// Since is when per-link recording began for this campaign; nil if none.
+	Since *string `json:"since"`
+}
+
+// Links returns which links readers clicked, named by their words in the campaign.
+func (c *Campaigns) Links(ctx context.Context, id string) (*CampaignLinks, error) {
+	var out CampaignLinks
+	if err := c.client.do(ctx, "GET", "/v1/broadcasts/"+esc(id)+"/links", nil, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ReportParams picks the report's format and time zone.
+type ReportParams struct {
+	// Format is "pdf" (the default) or "xlsx", which adds every recipient (up to 50,000).
+	Format string
+	// TZ is an IANA time zone for the report's times. Default Africa/Lagos.
+	TZ string
+}
+
+// Report returns the campaign report as file bytes: results, clicks per link
+// and timing. Limited to 30 reports an hour per account.
+//
+//	pdf, err := client.Campaigns.Report(ctx, id, quolle.ReportParams{})
+//	os.WriteFile("report.pdf", pdf, 0o644)
+func (c *Campaigns) Report(ctx context.Context, id string, p ReportParams) ([]byte, error) {
+	q := url.Values{}
+	if p.Format != "" {
+		q.Set("format", p.Format)
+	}
+	if p.TZ != "" {
+		q.Set("tz", p.TZ)
+	}
+	return c.client.CallBytes(ctx, "GET", "/v1/broadcasts/"+esc(id)+"/report", CallOptions{Query: q})
+}
+
+// TemplateForCampaign is a saved template, ready to start a campaign from.
+type TemplateForCampaign struct {
+	TemplateID string `json:"templateId"`
+	Name       string `json:"name"`
+	Version    *int   `json:"version"`
+	Draft      bool   `json:"draft"`
+	Subject    string `json:"subject"`
+	// HTML has the template's layout wrapped around it. Merge tags are left as written.
+	HTML string `json:"html"`
+	// UnknownFields are merge tags no contact has: the preflight would block them.
+	UnknownFields []string `json:"unknownFields"`
+}
+
+// FromTemplate returns a saved template's subject and HTML, to start a
+// campaign from. Set CreateCampaignParams.TemplateID to record where it came from.
+func (c *Campaigns) FromTemplate(ctx context.Context, templateID string) (*TemplateForCampaign, error) {
+	var out TemplateForCampaign
+	if err := c.client.do(ctx, "GET", "/v1/broadcasts/from-template/"+esc(templateID), nil, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // Preflight checks a campaign before sending: an unverified From domain, an

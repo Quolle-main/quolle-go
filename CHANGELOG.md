@@ -2,6 +2,17 @@
 
 All notable changes to this package. Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.4.0 — 2026-12-24
+
+### Added
+- `Campaigns.Resume`: send the rest of a campaign your account stopped part-way (an unpaid or lapsed plan, a plan limit, a sending domain that stopped verifying). The API re-checks those first.
+- `Hold *CampaignHold` on `CampaignSummary` and `Campaign`: why a campaign is held, or a due scheduled one is waiting, and whether you can resume it. `SourceTemplate` on `Campaign`.
+- `Campaigns.Links`, `Campaigns.Report` (the PDF or Excel report as `[]byte`), `Campaigns.FromTemplate`, and `TemplateID` on `CreateCampaignParams`.
+- `Client.CallBytes` for any binary response.
+
+### Changed
+- `Campaigns.Cancel` also cancels a held campaign.
+
 ## 1.3.1 — 2026-12-22
 
 ### Fixed
