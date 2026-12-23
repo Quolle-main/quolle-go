@@ -3,6 +3,7 @@ package quolle
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"reflect"
@@ -393,5 +394,87 @@ func TestCreateContactReadsATypoWarning(t *testing.T) {
 	}
 	if got.ID != "c1" || got.Duplicate || got.Warning == nil || got.Warning.Suggestion != "a@gmail.com" || got.Warning.Code != "possible_typo" {
 		t.Fatalf("got %+v (warning %+v)", got, got.Warning)
+	}
+}
+
+func TestHeldCampaignsLinksAndTemplates(t *testing.T) {
+	c, seen, done := bodyRecorder(t, `{"message":"Campaign resumed.","remaining":3,"links":[],"people":0,"clicks":0,"since":null,
+		"templateId":"tpl_1","name":"Welcome","version":2,"draft":false,"subject":"Hi","html":"<p/>","unknownFields":["code"]}`)
+	defer done()
+	ctx := context.Background()
+	res, err := c.Campaigns.Resume(ctx, "b1")
+	if err != nil || res.Remaining != 3 {
+		t.Fatalf("resume: %v %v", res, err)
+	}
+	if _, err := c.Campaigns.Links(ctx, "b1"); err != nil {
+		t.Fatal(err)
+	}
+	tpl, err := c.Campaigns.FromTemplate(ctx, "tpl_1")
+	if err != nil || tpl.UnknownFields[0] != "code" || *tpl.Version != 2 {
+		t.Fatalf("from template: %v %v", tpl, err)
+	}
+	_, err = c.Campaigns.Create(ctx, CreateCampaignParams{
+		CampaignParams: CampaignParams{ListID: "l1", From: "news@mail.acme.com", Subject: "Hi", HTML: "<p>Hi</p>"},
+		TemplateID:     tpl.TemplateID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, s := range *seen {
+		lines = append(lines, s.line)
+	}
+	check(t, lines, []string{
+		"POST /v1/broadcasts/b1/resume",
+		"GET /v1/broadcasts/b1/links",
+		"GET /v1/broadcasts/from-template/tpl_1",
+		"POST /v1/broadcasts",
+	})
+	check(t, (*seen)[3].body["templateId"], "tpl_1")
+}
+
+func TestCampaignHoldDecodes(t *testing.T) {
+	c, _, done := bodyRecorder(t, `{"broadcasts":[{"id":"b1","status":"held",
+		"hold":{"code":"subscription_past_due","message":"Pay first","resumable":true}},{"id":"b2","status":"sent","hold":null}]}`)
+	defer done()
+	list, err := c.Campaigns.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, *list[0].Hold, CampaignHold{Code: "subscription_past_due", Message: str("Pay first"), Resumable: true})
+	if list[1].Hold != nil {
+		t.Fatalf("a sent campaign has no hold: %#v", list[1].Hold)
+	}
+}
+
+func TestReportReturnsTheFileBytes(t *testing.T) {
+	pdf := []byte("%PDF-1.7\n\x00\xff\x10 binary")
+	var path, accept string
+	c, srv := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+		path, accept = r.URL.Path+"?"+r.URL.RawQuery, r.Header.Get("Accept")
+		w.Header().Set("Content-Type", "application/pdf")
+		_, _ = w.Write(pdf)
+	})
+	defer srv.Close()
+	got, err := c.Campaigns.Report(context.Background(), "b1", ReportParams{Format: "xlsx", TZ: "Europe/London"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, got, pdf)
+	check(t, path, "/v1/broadcasts/b1/report?format=xlsx&tz=Europe%2FLondon")
+	check(t, accept, "*/*")
+}
+
+func TestARefusedResumeSaysWhy(t *testing.T) {
+	c, srv := newTestClient(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(402)
+		_, _ = io.WriteString(w, `{"code":"subscription_past_due","error":"Pay first"}`)
+	})
+	defer srv.Close()
+	_, err := c.Campaigns.Resume(context.Background(), "b1")
+	var qe *Error
+	if !errors.As(err, &qe) || qe.Code != "subscription_past_due" || qe.StatusCode != 402 {
+		t.Fatalf("got %v", err)
 	}
 }

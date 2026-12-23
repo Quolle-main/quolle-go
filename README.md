@@ -260,8 +260,23 @@ sent, err := client.Campaigns.Create(ctx, quolle.CreateCampaignParams{
 
 campaign, err := client.Campaigns.Get(ctx, sent.ID) // Stats, Dispatch, Recipients
 notOpened, err := client.Campaigns.ExportRecipients(ctx, sent.ID, "not_opened") // CSV
+links, err := client.Campaigns.Links(ctx, sent.ID) // what people clicked
+pdf, err := client.Campaigns.Report(ctx, sent.ID, quolle.ReportParams{}) // or Format: "xlsx"
+_ = os.WriteFile("report.pdf", pdf, 0o644)
 _, err = client.Campaigns.Cancel(ctx, sent.ID)
 ```
+
+Start from a saved template: `client.Campaigns.FromTemplate(ctx, templateID)` gives its subject and HTML (layout included), and `UnknownFields` lists merge tags no contact has. Set `TemplateID` on `CreateCampaignParams` to record where it came from.
+
+### Held campaigns
+
+A campaign stopped part-way through is **held**: the people it hasn't reached yet wait, and `campaign.Hold` says why. If `Hold.Resumable` is true, your account stopped it (an unpaid or lapsed marketing plan, a plan limit, a sending domain that stopped verifying); deal with that, then:
+
+```go
+res, err := client.Campaigns.Resume(ctx, campaignID) // re-checks the plan, limits and domain, then sends the rest
+```
+
+If a reason still stands, `Resume` returns an `*quolle.Error` whose `Code` says which (e.g. `"subscription_past_due"`). A campaign Quolle held (spam complaints, bounces, a failed test batch) has `Resumable` false: contact support, or `Cancel` it to skip the rest.
 
 ## Automations
 

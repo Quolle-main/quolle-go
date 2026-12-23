@@ -61,6 +61,11 @@ func (c *Client) CallText(ctx context.Context, method, path string, opts CallOpt
 	return string(raw), err
 }
 
+// CallBytes is Call for routes that answer with a file, such as a PDF.
+func (c *Client) CallBytes(ctx context.Context, method, path string, opts CallOptions) ([]byte, error) {
+	return c.call(ctx, method, path, opts, "*/*")
+}
+
 func (c *Client) call(ctx context.Context, method, path string, opts CallOptions, accept string) ([]byte, error) {
 	if len(opts.Query) > 0 {
 		path += "?" + opts.Query.Encode()
