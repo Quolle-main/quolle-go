@@ -2,6 +2,17 @@
 
 All notable changes to this package. Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.5.0 — 2026-12-24
+
+### Added
+- Sending: `Cc`, `Bcc`, `ReplyToAll` (several reply-to addresses, up to 10), `Headers` (up to 12 of your own) and `TopicID` on `SendParams`.
+- `Emails.Reschedule`, `Emails.Attachments` and `Emails.Share`.
+- Campaign drafts: `Campaigns.CreateDraft`, `UpdateDraft`, `Duplicate`, `DeleteDraft` and `SendDraft`. A draft's content is `Campaign.Draft`. `Campaigns.ListPage` pages with `CursorParams` and returns `HasMore`.
+- Account-wide contacts: `Contacts.ListAll`, `Retrieve`, `Add`, `Update`, `Delete`, `AddToList`, `RemoveFromList` and `Segments`, by id or email address. `Contacts.Properties` (typed fields) and `Contacts.Imports` (CSV import history). `Phone` on `Contact`.
+- `RequestLogs.List` and `RequestLogs.Get`: every request made with your keys in the last 30 days.
+- `APIKeys.Rename`, `Templates.Publish`, `Templates.Duplicate`, `Suppressions.CreateMany` and `Suppressions.RemoveMany`.
+- `Domains.CheckRecords`: the DNS records with each one's status and the value found.
+
 ## 1.4.0 — 2026-12-24
 
 ### Added

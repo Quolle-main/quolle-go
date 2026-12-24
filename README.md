@@ -52,6 +52,24 @@ client.Emails.Send(ctx, quolle.SendParams{
 })
 ```
 
+### Copies, reply-to and headers
+
+```go
+client.Emails.Send(ctx, quolle.SendParams{
+	From:       "hello@mail.yourdomain.com",
+	To:         quolle.To("ada@example.com"),
+	Cc:         []string{"accounts@example.com"},  // To + Cc + Bcc: at most 50 addresses
+	Bcc:        []string{"audit@yourdomain.com"},
+	ReplyToAll: []string{"support@yourdomain.com", "ada.manager@yourdomain.com"}, // up to 10; or ReplyTo for one
+	Headers:    map[string]string{"X-Entity-Ref-ID": "order-1042"}, // up to 12 of your own headers
+	TopicID:    "topic_product_news",              // skipped if the contact opted out of it
+	Subject:    "Your order",
+	HTML:       "<p>…</p>",
+})
+```
+
+`Cc` and `Bcc` aren't accepted by `SendBatch`.
+
 ### Templates
 
 ```go
@@ -117,6 +135,10 @@ email, _ := client.Emails.Get(ctx, "a1b2c3d4-...")
 fmt.Println(email.Status) // queued | sending | sent | delivered | bounced | failed
 
 client.Emails.Cancel(ctx, "a1b2c3d4-...") // only while status == "scheduled"
+client.Emails.Reschedule(ctx, "a1b2c3d4-...", "2027-01-05T09:00:00Z") // move it instead
+
+files, _ := client.Emails.Attachments(ctx, "a1b2c3d4-...") // names, types and sizes it carried
+link, _ := client.Emails.Share(ctx, "a1b2c3d4-...", 24)    // link.URL: a view-only page for 24 hours
 ```
 
 ## Error handling
@@ -166,13 +188,21 @@ These need a **full-access** API key. A sending-only key gets `403` with code `r
 created, err := client.Domains.Create(ctx, "mail.example.com") // created.DNSRecords to publish
 _, err = client.Domains.Verify(ctx, created.Domain.ID)         // check DNS now
 domains, err := client.Domains.List(ctx)
+records, err := client.Domains.CheckRecords(ctx, created.Domain.ID) // each record's DNS status, and what was found
 
 // API keys
 key, err := client.APIKeys.Create(ctx, quolle.CreateAPIKeyParams{
 	Name: "web app", Scope: quolle.ScopeSending, Domains: []string{"mail.example.com"},
 })
 fmt.Println(key.Key) // shown once
+err = client.APIKeys.Rename(ctx, key.ID, "web app (old)")
 err = client.APIKeys.Remove(ctx, key.ID)
+
+// Every request made with your keys in the last 30 days
+logs, err := client.RequestLogs.List(ctx, quolle.ListRequestLogsParams{Status: "4xx"})
+older, err := client.RequestLogs.List(ctx, quolle.ListRequestLogsParams{
+	CursorParams: quolle.CursorParams{After: logs.Data[len(logs.Data)-1].ID},
+})
 
 // Webhook endpoints
 hook, err := client.Webhooks.Create(ctx, "https://example.com/hooks/quolle",
@@ -224,6 +254,26 @@ form, err := client.Contacts.Lists.SetSignupForm(ctx, list.ID, quolle.SignupForm
 fmt.Println(*form.EmbedHTML)
 ```
 
+A contact belongs to your account, once per address; lists group them. Methods that take a contact accept its id or its email address:
+
+```go
+_, err = client.Contacts.Add(ctx, quolle.AddContactParams{Email: "grace@example.com", ListIDs: []string{list.ID}})
+page, err := client.Contacts.ListAll(ctx, quolle.ListAllContactsParams{Email: "example.com"}) // then CursorParams{After: …}
+grace, err := client.Contacts.Retrieve(ctx, "grace@example.com") // with its lists and topic opt-outs
+_, err = client.Contacts.Update(ctx, grace.ID, quolle.UpdateContactParams{
+	Metadata: map[string]any{"plan": "pro", "trial": nil}, // merged; nil removes a key
+})
+_, err = client.Contacts.AddToList(ctx, grace.ID, otherList.ID)
+_, err = client.Contacts.RemoveFromList(ctx, grace.ID, list.ID)
+segments, err := client.Contacts.Segments(ctx, grace.ID) // segments it matches now
+err = client.Contacts.Delete(ctx, grace.ID)               // off every list
+
+// Typed fields: a declared field's values must match its type
+_, err = client.Contacts.Properties.Create(ctx, quolle.CreateContactPropertyParams{Key: "renewsOn", Type: "date"})
+// Each CSV import and what came of it
+imports, err := client.Contacts.Imports.List(ctx, quolle.CursorParams{})
+```
+
 Segments, topics, suppressions and the blocklist work the same way:
 
 ```go
@@ -233,6 +283,8 @@ preview, err := client.Segments.Preview(ctx, pro.Rule) // preview.Total, preview
 name := "Product news"
 _, err = client.Topics.Create(ctx, quolle.TopicParams{Name: &name}) // kinds of mail a contact can opt out of
 _, err = client.Suppressions.Create(ctx, "bounced@example.com")
+_, err = client.Suppressions.CreateMany(ctx, []string{"a@example.com", "b@example.com"}) // up to 100
+res, err := client.Suppressions.RemoveMany(ctx, []string{"a@example.com"})               // res.Failed says why
 _, err = client.Blocklist.Create(ctx, "competitor.example") // an address or a whole domain
 ```
 
@@ -265,6 +317,24 @@ pdf, err := client.Campaigns.Report(ctx, sent.ID, quolle.ReportParams{}) // or F
 _ = os.WriteFile("report.pdf", pdf, 0o644)
 _, err = client.Campaigns.Cancel(ctx, sent.ID)
 ```
+
+### Drafts
+
+Save a campaign and send it later. Every field is optional until you send:
+
+```go
+d, err := client.Campaigns.CreateDraft(ctx, quolle.DraftParams{Name: "February promo", ListID: list.ID})
+_, err = client.Campaigns.UpdateDraft(ctx, d.ID, quolle.DraftParams{
+	Subject: "February offers", HTML: "<p>…</p>", From: "Acme <news@mail.example.com>",
+	Clear: []string{"segmentId"}, // set fields to null by their API name
+})
+c, err := client.Campaigns.Get(ctx, d.ID) // c.Draft: the saved content
+_, err = client.Campaigns.SendDraft(ctx, d.ID, quolle.SendDraftParams{IdempotencyKey: "send-" + d.ID}) // or ScheduledAt
+cp, err := client.Campaigns.Duplicate(ctx, sent.ID) // any campaign, as a new draft
+err = client.Campaigns.DeleteDraft(ctx, cp.ID)
+```
+
+A draft that's missing something gets a `400` from `SendDraft`, naming the fields, and stays a draft. `Campaigns.ListPage(ctx, quolle.CursorParams{Limit: 100, After: lastID})` pages through campaigns and returns `HasMore`.
 
 Start from a saved template: `client.Campaigns.FromTemplate(ctx, templateID)` gives its subject and HTML (layout included), and `UnknownFields` lists merge tags no contact has. Set `TemplateID` on `CreateCampaignParams` to record where it came from.
 
@@ -321,6 +391,10 @@ _, err = client.Emails.Send(ctx, quolle.SendParams{
 
 _, err = client.Templates.Update(ctx, tpl.ID, quolle.UpdateTemplateParams{Subject: "Welcome aboard, {{name}}"})
 history, err := client.Templates.Versions(ctx, tpl.ID)
+
+cp, err := client.Templates.Duplicate(ctx, tpl.ID, quolle.DuplicateTemplateParams{}) // a draft copy, "welcome-copy"
+_, err = client.Templates.Update(ctx, cp.ID, quolle.UpdateTemplateParams{Body: "<p>…</p>"})
+_, err = client.Templates.Publish(ctx, cp.ID) // drafts can't be sent until published
 ```
 
 ## Anything else

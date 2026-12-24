@@ -54,6 +54,31 @@ type SendParams struct {
 	// TypeMarketing. Marketing mail gets one-click unsubscribe headers and a
 	// footer link, and honours unsubscribes; transactional mail never does.
 	Type string `json:"type,omitempty"`
+	// Cc and Bcc are copied recipients. To, Cc and Bcc together take at most
+	// 50 addresses. Not accepted by SendBatch.
+	Cc  []string `json:"cc,omitempty"`
+	Bcc []string `json:"bcc,omitempty"`
+	// ReplyToAll sets several reply-to addresses (up to 10). When set, it is
+	// sent instead of ReplyTo.
+	ReplyToAll []string `json:"-"`
+	// Headers adds up to 12 of your own email headers, such as
+	// {"X-Entity-Ref-ID": "order-123"}. Values are printable ASCII, 1-995
+	// characters. Headers Quolle sets itself are refused.
+	Headers map[string]string `json:"headers,omitempty"`
+	// TopicID skips contacts who opted out of that topic.
+	TopicID string `json:"topicId,omitempty"`
+}
+
+// MarshalJSON sends ReplyToAll as the replyTo list when it is set.
+func (p SendParams) MarshalJSON() ([]byte, error) {
+	type plain SendParams
+	if len(p.ReplyToAll) == 0 {
+		return json.Marshal(plain(p))
+	}
+	return json.Marshal(struct {
+		plain
+		ReplyTo []string `json:"replyTo"`
+	}{plain(p), p.ReplyToAll})
 }
 
 // Message stream values for SendParams.Type.

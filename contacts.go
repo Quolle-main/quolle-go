@@ -124,11 +124,16 @@ func (l *ContactLists) SetSignupForm(ctx context.Context, id string, p SignupFor
 	return &out, nil
 }
 
-// Contacts manages contacts on lists (client.Contacts). Needs a full-access API key.
+// Contacts manages contacts (client.Contacts). A contact belongs to the
+// account, once per address; lists group them. Needs a full-access API key.
 type Contacts struct {
 	client *Client
 	// Lists manages the lists themselves.
 	Lists *ContactLists
+	// Properties manages typed contact fields.
+	Properties *ContactProperties
+	// Imports lists CSV imports and what came of them.
+	Imports *ContactImports
 }
 
 // Contact is a contact.
@@ -137,6 +142,7 @@ type Contact struct {
 	Email        string         `json:"email"`
 	FirstName    *string        `json:"firstName"`
 	LastName     *string        `json:"lastName"`
+	Phone        *string        `json:"phone,omitempty"`
 	Metadata     map[string]any `json:"metadata"`
 	Unsubscribed bool           `json:"unsubscribed"`
 	// OptInStatus is "confirmed", or "pending" until a double opt-in confirmation is clicked.
