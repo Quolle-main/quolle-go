@@ -26,7 +26,7 @@ import (
 )
 
 // Version is the SDK version, sent in the User-Agent header.
-const Version = "1.4.0"
+const Version = "1.5.0"
 
 const defaultBaseURL = "https://api.quolle.com"
 
@@ -37,7 +37,7 @@ type Client struct {
 	httpClient *http.Client
 	maxRetries int
 
-	// Emails exposes the email operations (Send, SendBatch, Get, Cancel).
+	// Emails exposes the email operations (Send, SendBatch, Get, Cancel, Reschedule, Attachments, Share).
 	Emails *Emails
 	// Domains manages sending domains (full-access key).
 	Domains *Domains
@@ -45,7 +45,7 @@ type Client struct {
 	APIKeys *APIKeys
 	// Webhooks manages webhook endpoints (full-access key). See VerifyWebhook for incoming deliveries.
 	Webhooks *Webhooks
-	// Contacts manages contacts on lists, and CSV import. Lists are Contacts.Lists.
+	// Contacts manages contacts, by id or address. Lists are Contacts.Lists.
 	Contacts *Contacts
 	// Segments manages saved audience rules.
 	Segments *Segments
@@ -61,6 +61,8 @@ type Client struct {
 	Automations *Automations
 	// Templates manages email templates.
 	Templates *Templates
+	// RequestLogs lists every request made with your API keys in the last 30 days.
+	RequestLogs *RequestLogs
 }
 
 // Option customizes a Client.
@@ -142,7 +144,12 @@ func New(apiKey string, opts ...Option) *Client {
 	c.Domains = &Domains{client: c}
 	c.APIKeys = &APIKeys{client: c}
 	c.Webhooks = &Webhooks{client: c}
-	c.Contacts = &Contacts{client: c, Lists: &ContactLists{client: c}}
+	c.Contacts = &Contacts{
+		client:     c,
+		Lists:      &ContactLists{client: c},
+		Properties: &ContactProperties{client: c},
+		Imports:    &ContactImports{client: c},
+	}
 	c.Segments = &Segments{client: c}
 	c.Topics = &Topics{client: c}
 	c.Suppressions = &Suppressions{client: c}
@@ -150,6 +157,7 @@ func New(apiKey string, opts ...Option) *Client {
 	c.Campaigns = &Campaigns{client: c}
 	c.Automations = &Automations{client: c}
 	c.Templates = &Templates{client: c}
+	c.RequestLogs = &RequestLogs{client: c}
 	return c
 }
 

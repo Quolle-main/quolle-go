@@ -118,6 +118,8 @@ type Campaign struct {
 	Stats          map[string]any          `json:"stats"`
 	Dispatch       map[string]any          `json:"dispatch"`
 	Recipients     []CampaignRecipient     `json:"recipients"`
+	// Draft is a draft's saved content, set only while it is a draft.
+	Draft *DraftContent `json:"draft,omitempty"`
 }
 
 // CampaignPreflight is the result of checking a campaign before sending.
