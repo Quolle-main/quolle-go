@@ -348,6 +348,51 @@ res, err := client.Campaigns.Resume(ctx, campaignID) // re-checks the plan, limi
 
 If a reason still stands, `Resume` returns an `*quolle.Error` whose `Code` says which (e.g. `"subscription_past_due"`). A campaign Quolle held (spam complaints, bounces, a failed test batch) has `Resumable` false: contact support, or `Cancel` it to skip the rest.
 
+## Offers and purchases
+
+Give every person in a campaign their own coupon code, tell Quolle about your orders, and each campaign's report shows what it earned.
+
+```go
+// Quolle makes a unique code per recipient: XMAS-7KQ2MP4D
+created, err := client.Offers.Create(ctx, quolle.CreateOfferParams{
+	Name:        "Christmas gift",
+	Description: "15% off your next order",
+	Kind:        quolle.OfferGenerated,
+	Prefix:      "XMAS",
+	ExpiresAt:   "2026-12-31T23:59:59+01:00",
+})
+
+// Or hand out your own codes, one per recipient
+own, _ := client.Offers.Create(ctx, quolle.CreateOfferParams{Name: "Free delivery", Kind: quolle.OfferUploaded, Codes: []string{"SHIP-001", "SHIP-002"}})
+_, _ = client.Offers.UploadCodes(ctx, own.Offer.ID, moreCodes)
+
+// Each recipient's email shows their code where you put {{offerCode}}
+_, err = client.Campaigns.Create(ctx, quolle.CreateCampaignParams{CampaignParams: quolle.CampaignParams{
+	ListID: listID, From: "news@acme.com", Subject: "A gift for you",
+	HTML: "<p>Your code: {{offerCode}}</p>", OfferID: created.Offer.ID,
+}})
+
+// At checkout
+check, _ := client.Offers.CheckCode(ctx, "XMAS-7KQ2MP4D") // Valid, Reason, Email, CampaignID, ...
+if check.Valid {
+	_, _ = client.Offers.RedeemCode(ctx, check.Code, "1001")
+}
+
+// Report each paid order. Safe to retry: the same OrderID is recorded once.
+r, _ := client.Purchases.Report(ctx, quolle.PurchaseParams{
+	OrderID: "1001", Email: "ada@example.com", Amount: 15000, Currency: "NGN", Code: "XMAS-7KQ2MP4D",
+})
+fmt.Println(r.Duplicate, *r.Purchase.AttributedBy) // false code
+
+campaign, _ := client.Campaigns.Get(ctx, campaignID)
+fmt.Println(campaign.Revenue.Purchases, campaign.Revenue.ConversionRate)
+
+_, _ = client.Purchases.List(ctx, quolle.ListPurchasesParams{CampaignID: campaignID})
+_, _ = client.Purchases.Refund(ctx, "1001") // comes off revenue
+```
+
+A purchase counts for the campaign whose coupon code was used, otherwise for the last campaign the buyer clicked in the 7 days before buying.
+
 ## Automations
 
 ```go

@@ -181,7 +181,7 @@ func (c *Campaigns) ListPage(ctx context.Context, p CursorParams) (*CampaignPage
 
 // DraftParams are a draft's fields. Empty fields are left as they are; list a
 // field's API name in Clear to set it to null, e.g. []string{"segmentId"}.
-// Clearable: name, listId, replyTo, topicId, segmentId, templateId.
+// Clearable: name, listId, replyTo, topicId, segmentId, templateId, offerId.
 type DraftParams struct {
 	Name    string
 	ListID  string
@@ -194,7 +194,9 @@ type DraftParams struct {
 	SegmentID string
 	// TemplateID starts the draft from a saved template (id or slug).
 	TemplateID string
-	Clear      []string
+	// OfferID is a coupon offer: each recipient gets their own code.
+	OfferID string
+	Clear   []string
 	// IdempotencyKey makes a retried CreateDraft safe.
 	IdempotencyKey string
 }
@@ -204,6 +206,7 @@ func (p DraftParams) body() map[string]any {
 	for k, v := range map[string]string{
 		"name": p.Name, "listId": p.ListID, "from": p.From, "replyTo": p.ReplyTo, "subject": p.Subject,
 		"html": p.HTML, "topicId": p.TopicID, "segmentId": p.SegmentID, "templateId": p.TemplateID,
+		"offerId": p.OfferID,
 	} {
 		if v != "" {
 			body[k] = v
@@ -224,6 +227,7 @@ type DraftContent struct {
 	HTML             string  `json:"html"`
 	TopicID          *string `json:"topicId"`
 	SegmentID        *string `json:"segmentId"`
+	OfferID          *string `json:"offerId,omitempty"`
 	SourceTemplateID *string `json:"sourceTemplateId"`
 }
 
