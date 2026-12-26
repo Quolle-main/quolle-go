@@ -26,7 +26,7 @@ import (
 )
 
 // Version is the SDK version, sent in the User-Agent header.
-const Version = "1.5.0"
+const Version = "1.6.0"
 
 const defaultBaseURL = "https://api.quolle.com"
 
@@ -51,6 +51,10 @@ type Client struct {
 	Segments *Segments
 	// Topics manages kinds of mail a contact can opt out of one at a time.
 	Topics *Topics
+	// Purchases records orders and which campaign earned each.
+	Purchases *Purchases
+	// Offers manages coupon offers: a code for every campaign recipient.
+	Offers *Offers
 	// Suppressions manages addresses Quolle won't mail.
 	Suppressions *Suppressions
 	// Blocklist manages addresses and domains you never want to mail.
@@ -152,6 +156,8 @@ func New(apiKey string, opts ...Option) *Client {
 	}
 	c.Segments = &Segments{client: c}
 	c.Topics = &Topics{client: c}
+	c.Purchases = &Purchases{client: c}
+	c.Offers = &Offers{client: c}
 	c.Suppressions = &Suppressions{client: c}
 	c.Blocklist = &Blocklist{client: c}
 	c.Campaigns = &Campaigns{client: c}

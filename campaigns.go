@@ -24,6 +24,9 @@ type CampaignParams struct {
 	TopicID string `json:"topicId,omitempty"`
 	// SegmentID sends only to the list's contacts matching that segment.
 	SegmentID string `json:"segmentId,omitempty"`
+	// OfferID is a coupon offer (client.Offers): each recipient gets their own
+	// code, shown where the message has {{offerCode}}.
+	OfferID string `json:"offerId,omitempty"`
 }
 
 // CreateCampaignParams sends a campaign now, or at ScheduledAt.
@@ -120,6 +123,18 @@ type Campaign struct {
 	Recipients     []CampaignRecipient     `json:"recipients"`
 	// Draft is a draft's saved content, set only while it is a draft.
 	Draft *DraftContent `json:"draft,omitempty"`
+	// Offer is the coupon offer it handed out, if any.
+	Offer *CampaignOffer `json:"offer,omitempty"`
+	// Revenue is what it earned; nil for a draft.
+	Revenue *CampaignRevenue `json:"revenue,omitempty"`
+}
+
+// CampaignOffer is the coupon offer a campaign hands out.
+type CampaignOffer struct {
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Description *string `json:"description"`
+	Kind        string  `json:"kind"`
 }
 
 // CampaignPreflight is the result of checking a campaign before sending.
